@@ -1,15 +1,16 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"encoding/json"
 	"github.com/gorilla/mux"
 	"github.com/go-openapi/runtime/middleware"
 	"strings"
-	"github.com/gobuffalo/packr/v2"
+	"unicode"
 )
 
 // swagger:response Song
@@ -47,22 +48,62 @@ func mustLoadSongs(data []byte) []Song {
 	return songs
 }
 
-func handleRequests() {
-	box := packr.New("someBoxName", "./public")
+//go:embed public
+var publicFiles embed.FS
 
-	s, err := box.FindString("swagger.yaml")
-  if err != nil {
-    log.Fatal(err)
-  }
-  fmt.Println(s)
+func newRouter() http.Handler {
+	public, err := fs.Sub(publicFiles, "public")
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	myRouter := mux.NewRouter().StrictSlash(true)
 	myRouter.HandleFunc("/api/v0/song/", returnSingleSong).Methods(http.MethodGet)
-	myRouter.Handle("/swagger.yaml", http.FileServer(box))
+	myRouter.HandleFunc("/api/v0/songs/", returnAllSongs).Methods(http.MethodGet)
 	opts := middleware.SwaggerUIOpts{SpecURL: "swagger.yaml"}
 	sh := middleware.SwaggerUI(opts, nil)
 	myRouter.Handle("/docs", sh)
-	log.Fatal(http.ListenAndServe(":8080", myRouter))
+	myRouter.PathPrefix("/").Handler(http.FileServer(http.FS(public)))
+	return myRouter
+}
+
+// swagger:route GET /api/v0/songs/ SongsRequest
+// List every song, moved to fit high_note when one is given
+//
+// responses:
+//  200: []Song
+//  400: CommonError
+func returnAllSongs(w http.ResponseWriter, r *http.Request) {
+	songs := Songs
+	if note := r.URL.Query().Get("high_note"); note != "" {
+		high_note, ok := normalizeNote(note)
+		if !ok {
+			writeInvalidNote(w, note)
+			return
+		}
+		songs = make([]Song, len(Songs))
+		for i, song := range Songs {
+			songs[i] = transposeSong(song, high_note)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(songs)
+}
+
+func writeInvalidNote(w http.ResponseWriter, note string) {
+	errorMessage := fmt.Sprintln("The high_note provided:", note, "is not valid. Use a note like C, F# or Bb. In a URL, write # as %23.")
+	w.WriteHeader(http.StatusBadRequest)
+	json.NewEncoder(w).Encode(CommonError{Status: 400, Message: errorMessage})
+}
+
+// simplifyTitle drops case, spaces and punctuation, so "holy holy holy" finds "Holy, Holy, Holy".
+func simplifyTitle(title string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, title)
 }
 
 // swagger:route GET /api/v0/song/ SongRequest
@@ -78,15 +119,12 @@ func returnSingleSong(w http.ResponseWriter, r *http.Request){
 	title := r.URL.Query().Get("title")
 	high_note, ok := normalizeNote(r.URL.Query().Get("high_note"))
 	if !ok {
-		errorMessage := fmt.Sprintln("The high_note provided:", r.URL.Query().Get("high_note"), "is not valid. Use a note like C, F# or Bb. In a URL, write # as %23.")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(CommonError{Status: 400, Message: errorMessage})
+		writeInvalidNote(w, r.URL.Query().Get("high_note"))
 		return
 	}
 
-	// parse title to change - to spaces and lowercase everything
 	for _, song := range Songs {
-		if strings.ToLower(song.Title) == strings.ToLower(title) {
+		if simplifyTitle(song.Title) == simplifyTitle(title) {
 				json.NewEncoder(w).Encode(transposeSong(song, high_note))
 			  return
 		}
@@ -108,6 +146,6 @@ type SongRequest struct {
 
 
 func main() {
-		fmt.Println("Starting..")
-    handleRequests()
+	fmt.Println("Starting..")
+	log.Fatal(http.ListenAndServe(":8080", newRouter()))
 }

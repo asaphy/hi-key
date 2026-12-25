@@ -22,6 +22,20 @@ paths:
             security:
                 - apiKey:
                     - '[]'
+    /api/v0/songs/:
+        get:
+            description: List every song, moved to fit high_note when one is given
+            operationId: SongsRequest
+            parameters:
+                - description: High note of singer, e.g. C, F# or Bb
+                  in: query
+                  name: high_note
+                  type: string
+            responses:
+                "200":
+                    description: All songs
+                "400":
+                    $ref: '#/responses/CommonError'
 responses:
     CommonError:
         description: ""

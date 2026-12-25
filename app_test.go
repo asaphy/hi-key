@@ -95,3 +95,39 @@ func TestReturnSingleSong(t *testing.T) {
 		t.Errorf("unknown song: got %d, want 400", w.Code)
 	}
 }
+
+func TestTitleIgnoresPunctuation(t *testing.T) {
+	w := httptest.NewRecorder()
+	newRouter().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/song/?title=holy+holy+holy&high_note=C", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+}
+
+func TestReturnAllSongs(t *testing.T) {
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		newRouter().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	for _, path := range []string{"/api/v0/songs/", "/api/v0/songs/?high_note=Bb"} {
+		var got []Song
+		if err := json.Unmarshal(get(path).Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(Songs) {
+			t.Errorf("%s: got %d songs, want %d", path, len(got), len(Songs))
+		}
+		if path != "/api/v0/songs/" && got[0].HighNote != "Bb" {
+			t.Errorf("%s: high note is %s", path, got[0].HighNote)
+		}
+	}
+	if w := get("/api/v0/songs/?high_note=H"); w.Code != http.StatusBadRequest {
+		t.Errorf("bad note: got %d, want 400", w.Code)
+	}
+	for _, path := range []string{"/", "/swagger.yaml", "/docs", "/fonts/bricolage-grotesque.woff2"} {
+		if w := get(path); w.Code != http.StatusOK {
+			t.Errorf("%s: got %d, want 200", path, w.Code)
+		}
+	}
+}

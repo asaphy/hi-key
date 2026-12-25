@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hi-Key: find your key for any worship song</title>
+<meta name="description" content="Tap the highest note you can sing and see which key to play each worship song in.">
+<link rel="preload" href="fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("fonts/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --page: #f6f8f8;
+  --ink: #15201f;
+  --soft: #566462;
+  --line: #d9e0df;
+  --field: #fff;
+  --key-l: 44%;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #101716;
+    --ink: #edf3f2;
+    --soft: #9fb0ad;
+    --line: #293533;
+    --field: #18211f;
+    --key-l: 80%;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 1rem/1.45 "Bricolage Grotesque", system-ui, sans-serif;
+}
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+
+/* The panel takes the colour of the chosen note. */
+.panel {
+  --hue: 195;
+  background: oklch(38% .085 var(--hue));
+  color: #fff;
+  padding: 1.5rem 1.25rem 2rem;
+  transition: background-color .35s;
+}
+.name { margin: 0; font-weight: 700; }
+h1 {
+  margin: 1.5rem 0 .6rem;
+  font-size: clamp(2.3rem, 9vw, 3.6rem);
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -.03em;
+  text-wrap: balance;
+}
+.lead { margin: 0 0 1.75rem; max-width: 34ch; font-size: 1.1rem; }
+
+.piano { position: relative; display: flex; height: 11.5rem; max-width: 34rem; }
+.piano button {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 .7rem;
+  border: 0;
+  cursor: pointer;
+  font-weight: 650;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.white {
+  flex: 1;
+  background: #fff;
+  color: #15201f;
+  border-radius: 0 0 .55rem .55rem;
+  box-shadow: inset 0 -.35rem 0 #dfe6e5;
+  margin-right: 3px;
+}
+.white:last-of-type { margin-right: 0; }
+.black {
+  position: absolute;
+  top: 0;
+  width: 9.4%;
+  height: 60%;
+  transform: translateX(-50%);
+  background: #15201f;
+  color: #fff;
+  font-size: .85rem;
+  border-radius: 0 0 .4rem .4rem;
+  box-shadow: 0 0 0 3px oklch(38% .085 var(--hue));
+  transition: box-shadow .35s;
+}
+.white:hover { background: #edf2f1; }
+.black:hover { background: #34423f; }
+.piano button[aria-pressed=true] {
+  background: oklch(88% .16 95);
+  color: #15201f;
+  box-shadow: none;
+}
+.piano button:focus-visible { outline-color: oklch(88% .16 95); z-index: 1; }
+
+.status { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; min-height: 1.8rem; margin: 1.1rem 0 0; }
+.status button { background: none; border: 0; padding: .2rem 0; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+
+main { padding: 1.5rem 1.25rem 4rem; }
+.tools { display: flex; flex-wrap: wrap; gap: .75rem; }
+.tools input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  padding: .7rem .9rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+}
+.tools input::placeholder { color: var(--soft); opacity: 1; }
+.sort { display: flex; border: 1px solid var(--line); border-radius: .6rem; background: var(--field); }
+.sort button { padding: .7rem .95rem; border: 0; border-radius: .5rem; background: none; cursor: pointer; }
+.sort button[aria-pressed=true] { background: var(--ink); color: var(--page); }
+.note { margin: 1rem 0 1.25rem; color: var(--soft); font-size: .92rem; max-width: 60ch; }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; }
+thead th { padding: 0 0 .5rem; color: var(--soft); font-size: .92rem; }
+tbody tr { border-top: 1px solid var(--line); }
+tbody th, td { padding: .75rem 0; vertical-align: middle; }
+.title { font-size: 1.1rem; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.sub { display: block; color: var(--soft); font-size: .92rem; font-weight: 400; }
+.key { width: 5.5rem; padding-left: .75rem; }
+.chord { width: 5.5rem; }
+td.key {
+  font-size: 1.9rem;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -.02em;
+  color: oklch(var(--key-l) .13 var(--hue));
+}
+td.chord { font-size: 1.1rem; }
+.empty { padding: 2rem 0; color: var(--soft); }
+
+@media (min-width: 60rem) {
+  .app { display: grid; grid-template-columns: minmax(26rem, 5fr) 7fr; }
+  .panel { position: sticky; top: 0; height: 100vh; min-height: 34rem; padding: 2.5rem 3rem; display: flex; flex-direction: column; }
+  h1 { margin-top: auto; }
+  .status { margin-bottom: auto; }
+  main { padding: 2.5rem 3rem 5rem; max-width: 56rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="panel" id="panel">
+    <p class="name">Hi-Key</p>
+    <h1>What’s your highest note?</h1>
+    <p class="lead">Tap the highest note you can sing comfortably. Every song moves to a key that fits.</p>
+    <div class="piano" id="piano" role="group" aria-label="Your highest note"></div>
+    <p class="status"><span id="status" role="status"></span><button id="clear" type="button" hidden>Show original keys</button></p>
+  </header>
+  <main>
+    <div class="tools">
+      <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" autocomplete="off">
+      <div class="sort" role="group" aria-label="Sort songs">
+        <button type="button" data-sort="title" aria-pressed="true">A–Z</button>
+        <button type="button" data-sort="key" aria-pressed="false">By key</button>
+      </div>
+    </div>
+    <p class="note">Only songs marked “Checked” have been compared with a chart. Try the others before you lead them.</p>
+    <table id="table">
+      <thead><tr><th scope="col">Song</th><th scope="col" class="key" id="keyHead">Key</th><th scope="col" class="chord">Starts on</th></tr></thead>
+      <tbody id="songs"></tbody>
+    </table>
+    <p class="empty" id="empty" role="status" hidden></p>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const NOTES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const PITCH = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+// F♯ is the name most players use for G♭.
+const pretty = n => n.replace(/^Gb/, "F♯").replace("#", "♯").replace(/^([A-G])b/, "$1♭");
+const pitch = n => (PITCH[n[0]] + (n[1] === "#" ? 1 : n[1] === "b" ? 11 : 0)) % 12;
+// Neighbours on the circle of fifths get neighbouring colours.
+// The range skips yellows, which turn brown at this depth.
+const hue = n => 145 + (pitch(n) * 7 % 12) * 21;
+const plain = s => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+let note = null, sort = "title", songs = [], originals = {}, request = 0;
+
+let whites = 0;
+for (const n of NOTES) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.note = n;
+  b.textContent = pretty(n);
+  if (n.length === 1) { b.className = "white"; whites++; }
+  else { b.className = "black"; b.style.left = whites / 7 * 100 + "%"; }
+  b.onclick = () => choose(n === note ? null : n);
+  $("piano").append(b);
+}
+
+function render() {
+  const query = plain($("search").value);
+  const shown = songs.filter(s => plain(s.title).includes(query));
+  if (sort === "key") shown.sort((a, b) => pitch(a.key) - pitch(b.key) || a.key.length - b.key.length || a.title.localeCompare(b.title));
+  $("songs").replaceChildren(...shown.map(song => {
+    const row = document.createElement("tr");
+    const head = document.createElement("th");
+    head.scope = "row";
+    const title = document.createElement("span");
+    title.className = "title";
+    title.textContent = song.title;
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = [note && "Originally " + pretty(originals[song.title]), song.verified && "Checked"].filter(Boolean).join(", ");
+    head.append(title, sub);
+    const key = document.createElement("td");
+    key.className = "key";
+    key.style.setProperty("--hue", hue(song.key));
+    key.textContent = pretty(song.key);
+    const chord = document.createElement("td");
+    chord.className = "chord";
+    chord.textContent = pretty(song.first_chord);
+    row.append(head, key, chord);
+    return row;
+  }));
+  $("table").hidden = !shown.length;
+  $("empty").hidden = !!shown.length;
+  if (!shown.length) $("empty").textContent = "No songs match “" + $("search").value.trim() + "”.";
+}
+
+async function load(n) {
+  const res = await fetch("api/v0/songs/" + (n ? "?high_note=" + encodeURIComponent(n) : ""));
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+
+async function choose(n) {
+  const mine = ++request;
+  try {
+    const next = await load(n);
+    if (mine !== request) return; // a newer tap won
+    songs = next;
+  } catch {
+    if (mine === request) $("status").textContent = "Couldn’t load the songs. Check your connection and try again.";
+    return;
+  }
+  note = n;
+  try { n ? localStorage.setItem("note", n) : localStorage.removeItem("note"); } catch {}
+  for (const b of $("piano").children) b.setAttribute("aria-pressed", b.dataset.note === n);
+  n ? $("panel").style.setProperty("--hue", hue(n)) : $("panel").style.removeProperty("--hue");
+  $("status").textContent = n ? "Your highest note is " + pretty(n) + "." : "Showing original keys.";
+  $("clear").hidden = !n;
+  $("keyHead").textContent = n ? "Your key" : "Key";
+  render();
+}
+
+$("clear").onclick = () => { choose(null); $("piano").firstChild.focus(); };
+$("search").oninput = render;
+for (const b of document.querySelectorAll("[data-sort]")) b.onclick = () => {
+  sort = b.dataset.sort;
+  for (const o of document.querySelectorAll("[data-sort]")) o.setAttribute("aria-pressed", o === b);
+  render();
+};
+
+(async () => {
+  try {
+    for (const s of await load()) originals[s.title] = s.key;
+  } catch {
+    $("status").textContent = "Couldn’t load the songs. Reload the page to try again.";
+    return;
+  }
+  let saved = null;
+  try { saved = localStorage.getItem("note"); } catch {}
+  choose(NOTES.includes(saved) ? saved : null);
+})();
+</script>
+</body>
+</html>
