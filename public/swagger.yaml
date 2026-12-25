@@ -9,7 +9,7 @@ paths:
                   name: title
                   type: string
                   x-go-name: Title
-                - description: High note of singer
+                - description: High note of singer, e.g. C, F# or Bb
                   in: query
                   name: high_note
                   type: string
@@ -49,4 +49,7 @@ responses:
             title:
                 description: 'in: string'
                 type: string
+            verified:
+                description: False until someone has checked the key, high note and first chord against a chart
+                type: boolean
 swagger: "2.0"

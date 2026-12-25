@@ -1,13 +1,13 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"log"
 	"net/http"
 	"encoding/json"
 	"github.com/gorilla/mux"
 	"github.com/go-openapi/runtime/middleware"
-	"golang.org/x/exp/slices"
 	"strings"
 	"github.com/gobuffalo/packr/v2"
 )
@@ -19,6 +19,8 @@ type Song struct {
 	Key string `json:"key"`
 	HighNote string `json:"high_note"`
 	FirstChord string `json:"first_chord"`
+	// False until someone has checked the key, high note and first chord against a chart
+	Verified bool `json:"verified"`
 }
 
 // swagger:response CommonError
@@ -31,29 +33,19 @@ type CommonError struct {
 	Message string `json:"message"`
 }
 
-var Songs = []Song{
-	Song{Title: "Goodness of God", Key: "G", HighNote: "C", FirstChord: "G"},
-	Song{Title: "Great Are You Lord", Key: "G", HighNote: "D", FirstChord: "C"},
-	Song{Title: "Build My Life", Key: "A", HighNote: "F#", FirstChord: "A"},
+//go:embed songs.json
+var songsJSON []byte
+
+// Songs is the library, loaded from songs.json at startup.
+var Songs = mustLoadSongs(songsJSON)
+
+func mustLoadSongs(data []byte) []Song {
+	var songs []Song
+	if err := json.Unmarshal(data, &songs); err != nil {
+		log.Fatal("songs.json: ", err)
+	}
+	return songs
 }
-
-var AllowedKeys = []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
-
-var KeyChords = map[string][]string{
-	"C": []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"},
-	"C#": []string{"C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C"},
-	"D": []string{"D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#"},
-	"D#": []string{"D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D"},
-	"E": []string{"E", "F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#"},
-	"F": []string{"F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E"},
-	"F#": []string{"F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F"},
-	"G": []string{"G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#"},
-	"G#": []string{"G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G"},
-	"A": []string{"A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#"},
-	"A#": []string{"A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A"},
-	"B": []string{"B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#"},
-}
-
 
 func handleRequests() {
 	box := packr.New("someBoxName", "./public")
@@ -84,9 +76,9 @@ func handleRequests() {
 //  400: CommonError
 func returnSingleSong(w http.ResponseWriter, r *http.Request){
 	title := r.URL.Query().Get("title")
-	high_note := strings.ToUpper(r.URL.Query().Get("high_note"))
-	if !slices.Contains(AllowedKeys, high_note) {
-		errorMessage := fmt.Sprintln("The high_note provided:", high_note, "is not valid. Note: Currently, we do not support flats.")
+	high_note, ok := normalizeNote(r.URL.Query().Get("high_note"))
+	if !ok {
+		errorMessage := fmt.Sprintln("The high_note provided:", r.URL.Query().Get("high_note"), "is not valid. Use a note like C, F# or Bb. In a URL, write # as %23.")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(CommonError{Status: 400, Message: errorMessage})
 		return
@@ -95,8 +87,7 @@ func returnSingleSong(w http.ResponseWriter, r *http.Request){
 	// parse title to change - to spaces and lowercase everything
 	for _, song := range Songs {
 		if strings.ToLower(song.Title) == strings.ToLower(title) {
-				var step_change = getStepChange(high_note, song.HighNote)
-				json.NewEncoder(w).Encode(Song{Title: song.Title, Key: getKeyFromStepChange(step_change, song.Key), HighNote: high_note, FirstChord: getFirstChordFromStepChange(step_change, song.FirstChord)})
+				json.NewEncoder(w).Encode(transposeSong(song, high_note))
 			  return
 		}
 	}
@@ -105,37 +96,14 @@ func returnSingleSong(w http.ResponseWriter, r *http.Request){
 	json.NewEncoder(w).Encode(CommonError{Status: 400, Message: errorMessage})
 }
 
-func getStepChange(high_note string, original_high_note string) int {
-  var step_change = 0
-  var chords_for_key = KeyChords[original_high_note]
-	for _, chord := range chords_for_key { 
-		if chord == high_note {
-			return step_change
-		}
-		step_change++
-	}
-	return 0
-}
-
-func getKeyFromStepChange(step_change int, original_key string) string {
-	var key = KeyChords[original_key]
-  return key[step_change]
-}
-
-func getFirstChordFromStepChange(step_change int, original_first_chord string) string {
-	var key = KeyChords[original_first_chord]
-	return key[step_change]
-}
-
-
 // swagger:parameters SongRequest
 type SongRequest struct {
 	// Title of the song
 	// in: query
-	Title string `json:"title"validate:"required,min=2,max=100,alpha_space"`
-  // High note of singer
+	Title string `json:"title" validate:"required,min=2,max=100,alpha_space"`
+	// High note of singer, e.g. C, F# or Bb
 	// in: query
-	HighNote string `json:"high_note"validate:"required,min=1,max=1,alpha_space"`
+	HighNote string `json:"high_note" validate:"required,min=1,max=1,alpha_space"`
 }
 
 

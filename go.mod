@@ -6,7 +6,6 @@ require (
 	github.com/go-openapi/runtime v0.19.30
 	github.com/gobuffalo/packr/v2 v2.2.0
 	github.com/gorilla/mux v1.8.0
-	golang.org/x/exp v0.0.0-20230213192124-5e25df0256eb
 )
 
 require (
